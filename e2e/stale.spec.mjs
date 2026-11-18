@@ -18,6 +18,7 @@ async function mockVersion(page, version) {
 const comeBack = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 // Next.js มี route announcer ที่เป็น role="alert" อยู่แล้ว — หาเฉพาะกล่องของเราจากข้อความ
 const banner = (page) => page.getByRole("alert").filter({ hasText: "มีเวอร์ชันใหม่" });
+const errorBox = (page) => page.getByRole("alert").filter({ hasText: "เกิดข้อผิดพลาด" });
 const markPage = (page) => page.evaluate(() => (window.__notReloaded = true));
 const stillSamePage = (page) => page.evaluate(() => window.__notReloaded === true);
 
@@ -100,4 +101,48 @@ test("offline (version fetch fails) → nothing happens", async ({ page }) => {
   await page.waitForTimeout(1000);
   expect(await stillSamePage(page)).toBe(true);
   await expect(banner(page)).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- error boundary (src/app/v/[code]/error.tsx)
+// จำลองหน้าเก่าที่ส่ง server action ของ build เก่า: server ตอบ x-nextjs-action-not-found: 1 → client โยน UnrecognizedActionError
+
+async function submitWithUnknownAction(page) {
+  await page.route("**/v/**", (route) =>
+    route.request().method() === "POST" && route.request().headers()["next-action"]
+      ? route.fulfill({ status: 404, headers: { "x-nextjs-action-not-found": "1" }, body: "" })
+      : route.continue(),
+  );
+  // กรอกทุกช่องที่บังคับ (ฟอร์มออกเดินทางหรือคืนรถ) — request ไม่ถึง server จริง
+  for (const input of await page.locator("form input[required]").all()) {
+    const type = await input.getAttribute("type");
+    if (type === "file") await input.setInputFiles({ name: "p.png", mimeType: "image/png", buffer: PNG });
+    else if ((await input.inputValue()) === "") await input.fill("10");
+  }
+  await page.locator('form button:not([type="button"])').first().click();
+}
+
+test("old-build server action error → reloads by itself once", async ({ page }) => {
+  await page.goto("/v/v1");
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  await markPage(page);
+  const reloaded = page.waitForEvent("load");
+  await submitWithUnknownAction(page);
+  await reloaded;
+  expect(await stillSamePage(page)).toBe(false);
+  // หน้าใหม่โหลดสำเร็จ → flag ถูกล้าง
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("cartag:stale-reload"))).toBeNull();
+});
+
+test("already reloaded once (flag set) → shows the error with a reload button, no loop", async ({ page }) => {
+  await page.goto("/v/v1");
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem("cartag:stale-reload", "1"));
+  await markPage(page);
+  await submitWithUnknownAction(page);
+  await expect(errorBox(page)).toBeVisible();
+  await expect(errorBox(page)).toContainText("was not found on the server");
+  await page.waitForTimeout(800);
+  expect(await stillSamePage(page)).toBe(true);
+  await expect(page.getByRole("button", { name: "โหลดใหม่" })).toBeVisible();
 });

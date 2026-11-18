@@ -14,3 +14,16 @@ export function staleAction(pageVersion: string, serverVersion: string | null, f
   if (!pageVersion || !server || server === pageVersion) return "none";
   return formDirty ? "banner" : "reload";
 }
+
+// flag ใน sessionStorage: error boundary รีโหลดเองไปแล้ว 1 ครั้ง (กันวนลูป) — ลบเมื่อหน้าโหลดสำเร็จ (VersionGuard)
+export const STALE_RELOAD_KEY = "cartag:stale-reload";
+
+// error ที่เกิดจากหน้าเก่าหลัง deploy (รีโหลดแล้วหาย)
+// - ChunkLoadError / "Loading chunk ..." — ไฟล์ JS ชุดเก่าถูกลบไปแล้ว
+// - Server Action ของ build เก่า: Next 15.5 ฝั่ง client โยน UnrecognizedActionError
+//   ข้อความ 'Server Action "…" was not found on the server' (ข้อความ "Failed to find Server Action" อยู่ใน log ฝั่ง server)
+export function isStaleBuildError(error: { name?: string; message?: string } | null | undefined) {
+  if (!error) return false;
+  if (error.name === "ChunkLoadError" || error.name === "UnrecognizedActionError") return true;
+  return /Loading (CSS )?chunk|Failed to find Server Action|Server Action .* was not found on the server/i.test(error.message ?? "");
+}

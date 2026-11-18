@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { staleAction } from "@/lib/stale";
+import { STALE_RELOAD_KEY, staleAction } from "@/lib/stale";
 
 // เลขเวอร์ชันที่ฝังตอน build (next.config env) — หน้าเก่าที่ค้างอยู่ในมือถือถือเลขเก่าไว้
 const PAGE_VERSION = process.env.APP_VERSION ?? "";
@@ -25,6 +25,11 @@ export default function VersionGuard() {
   const checking = useRef(false);
 
   useEffect(() => {
+    // หน้าโหลดสำเร็จแล้ว — ล้าง flag ของ error boundary (รอบหน้าถ้าเจอหน้าเก่าอีกจะรีโหลดเองได้อีก 1 ครั้ง)
+    try {
+      sessionStorage.removeItem(STALE_RELOAD_KEY);
+    } catch {}
+
     const onInput = (e: Event) => {
       if (e.isTrusted && e.target instanceof Element && e.target.closest("form")) typed.current = true;
     };
