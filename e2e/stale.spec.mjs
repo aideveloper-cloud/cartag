@@ -161,7 +161,7 @@ test("offline (version fetch fails) → nothing happens", async ({ page }) => {
   await expect(banner(page)).toHaveCount(0);
 });
 
-// ---------------------------------------------------------------- error boundary (src/app/v/[code]/error.tsx)
+// ---------------------------------------------------------------- error boundary (src/components/ScanError.tsx ผ่าน src/app/v/[code]/error.tsx)
 // จำลองหน้าเก่าที่ส่ง server action ของ build เก่า: server ตอบ x-nextjs-action-not-found: 1 → client โยน UnrecognizedActionError
 
 async function submitWithUnknownAction(page) {

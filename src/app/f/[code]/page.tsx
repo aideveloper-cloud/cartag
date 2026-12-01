@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { today } from "@/lib/format";
 import { getOpenTrip, getVehicleByCode } from "@/lib/trips";
+import VersionGuard from "@/components/VersionGuard";
 import FuelForm from "./FuelForm";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ export default async function FuelPage({ params }: { params: Promise<{ code: str
 
   return (
     <main className="mx-auto min-h-screen max-w-md p-4">
+      <VersionGuard />
       <header className="mb-4 rounded-xl bg-emerald-200 p-4 text-center">
         <p className="text-sm text-gray-700">⛽ บันทึกเติมน้ำมัน · ทะเบียนรถ</p>
         <h1 className="text-3xl font-bold">{vehicle.plate}</h1>
