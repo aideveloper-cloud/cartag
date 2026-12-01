@@ -50,6 +50,8 @@ stop)
   echo "port $PORT still in use"; exit 1 ;;
 altbuild)
   cd "$REPO"
+  # worktree สร้างจาก HEAD — โค้ดที่ยังไม่ commit จะไม่อยู่ใน build อื่น (ผลเทสจะไม่ตรงกับโค้ดที่แก้อยู่)
+  [ -z "$(git status --porcelain -- src next.config.ts package.json)" ] || echo "⚠ altbuild ใช้ HEAD — มีไฟล์ใน src/ ที่ยังไม่ commit (commit ก่อนรัน actions.mjs)" >&2
   bash "$0" altclean
   git worktree add --detach "$ALT" HEAD >/dev/null 2>&1
   if command -v cmd >/dev/null; then cmd //c mklink //J "$(cygpath -w "$ALT/node_modules")" "$(cygpath -w "$REPO/node_modules")" >/dev/null

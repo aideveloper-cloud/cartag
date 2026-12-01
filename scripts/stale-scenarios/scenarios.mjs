@@ -102,6 +102,18 @@ const bField = B.locator('input[name="destination"], input[name="mileageEnd"]').
 await bField.fill("ข้อมูลที่กรอกไว้ 123");
 await B.locator('input[type="file"]').first().setInputFiles({ name: "p.png", mimeType: "image/png", buffer: PNG });
 
+// หน้าเติมน้ำมัน /f — E: กรอกครบ + รูป 4 รูป, G: ว่าง
+const FUEL_PHOTOS = ["photoCar", "photoMileage", "photoLive", "photoBill"];
+const E = track(await ctx.newPage(), "E-fuel-typed");
+await E.goto(`${BASE}/f/v3`);
+await E.locator('input[name="amount"]').fill("1234.50");
+await E.locator('input[name="liters"]').fill("35.5");
+await E.locator('input[name="mileage"]').fill("45678");
+for (const n of FUEL_PHOTOS) await E.locator(`input[name="${n}"]`).setInputFiles({ name: `${n}.png`, mimeType: "image/png", buffer: PNG });
+const G = track(await ctx.newPage(), "G-fuel-empty");
+await G.goto(`${BASE}/f/v3`);
+const oldFuelChunks = await G.evaluate(() => [...document.scripts].map((s) => s.src).filter((s) => /\/app\/f\/.*\/page-[0-9a-f]+\.js/.test(s)));
+
 const C = track(await ctx.newPage(), "C-submit");
 await C.goto(`${BASE}/v/${freeCode}`);
 await C.locator('input[name="employeeCode"]').fill(EMP);
@@ -160,6 +172,30 @@ check("old /v page chunk (the one embedding the version) is gone: 404", oldPage.
   const val = await bField.inputValue();
   const files = await B.evaluate(() => document.querySelector('form input[type="file"]').files.length);
   check("S1b typed form: banner shown, no reload, text + photo kept", shown && (await same(B)) && val === "ข้อมูลที่กรอกไว้ 123" && files === 1, `banner=${shown} val=${val} files=${files} loads=${B.__loads}`);
+}
+
+// ---------------------------------------------------------------- 1 (/f). หน้าเติมน้ำมันหลัง build ใหม่
+{
+  const st = await Promise.all(oldFuelChunks.map(async (s) => (await get(s)).status));
+  check("/f old page chunk is gone: 404", st.length === 1 && st[0] === 404, JSON.stringify(st));
+
+  await mark(E);
+  await comeBack(E);
+  const shown = await E.getByRole("alert").filter({ hasText: "มีเวอร์ชันใหม่" }).waitFor({ timeout: 8000 }).then(() => true, () => false);
+  await sleep(1500);
+  const vals = await Promise.all(["amount", "liters", "mileage"].map((n) => E.locator(`input[name="${n}"]`).inputValue()));
+  const files = await E.evaluate((names) => names.map((n) => document.querySelector(`input[name="${n}"]`).files.length), FUEL_PHOTOS);
+  check("/f filled + 4 photos: banner shown, no reload, values + 4 photos kept",
+    shown && (await same(E)) && vals.join("|") === "1234.50|35.5|45678" && files.join() === "1,1,1,1",
+    `banner=${shown} vals=${vals.join("|")} files=${files.join()} loads=${E.__loads}`);
+
+  await mark(G);
+  const loaded = G.waitForEvent("load", { timeout: 15000 }).catch(() => null);
+  await comeBack(G);
+  await loaded;
+  await sleep(2500);
+  check("/f empty form: reloaded once by itself, page usable, no Application error",
+    !(await same(G)) && G.__loads === 2 && !(await appError(G)) && (await G.locator('input[name="amount"]').count()) > 0, `loads=${G.__loads}`);
 }
 
 // ---------------------------------------------------------------- 2-info. submit from old page when action IDs did not change

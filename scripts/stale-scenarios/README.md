@@ -1,14 +1,14 @@
 # ทดสอบหน้าสแกนเก่าค้างหลัง deploy (กรณีจริง)
 
-สคริปต์ชุดนี้ทดสอบ `VersionGuard` / `error.tsx` ของ `/v/[code]` กับ `next build` + `next start` บนเครื่อง dev
+สคริปต์ชุดนี้ทดสอบ `VersionGuard` / `ScanError` (error.tsx) ของหน้าสแกน `/v/[code]` และหน้าเติมน้ำมัน `/f/[code]` กับ `next build` + `next start` บนเครื่อง dev
 โดย build ใหม่และ restart server จริงระหว่างที่แท็บเปิดค้างอยู่ (ไม่ mock `/version` หรือ server action)
-ส่วนที่ mock ได้อยู่ใน `e2e/stale.spec.mjs` แล้ว (รันกับ cartag-test ได้ตามปกติ)
+ส่วนที่ mock ได้อยู่ใน `e2e/stale.spec.mjs` และ `e2e/stale-fuel.spec.mjs` แล้ว (รันกับ cartag-test ได้ตามปกติ)
 
 | ไฟล์ | ทำอะไร |
 |---|---|
 | `harness.sh` | ล้าง DB ทดสอบ / เปิด-ปิด `next start` / สร้าง build อื่นใน worktree ชั่วคราว |
-| `scenarios.mjs` | restart โดยไม่ build, กลับจากกล้อง, ไฟล์ JS เก่าหาย (ฟอร์มว่าง/กรอกแล้ว), deploy 2 รอบในแท็บเดิม — **build ใหม่ 2 รอบ** |
-| `actions.mjs` | กดบันทึกจากหน้าเก่าเมื่อ server action หาไม่เจอจริง, lookup พนักงานบนหน้าเก่า, error boundary 2 รอบ, `/f` (INFO) |
+| `scenarios.mjs` | restart โดยไม่ build, กลับจากกล้อง, ไฟล์ JS เก่าหาย (ฟอร์มว่าง/กรอกแล้ว ทั้ง /v และ /f), deploy 2 รอบในแท็บเดิม — **build ใหม่ 2 รอบ** |
+| `actions.mjs` | กดบันทึกจากหน้าเก่าเมื่อ server action หาไม่เจอจริง, lookup พนักงานบนหน้าเก่า, error boundary 2 รอบ, กดบันทึกเติมน้ำมัน (/f) บนหน้าเก่า |
 | `fullrun.sh` | `npm test` + e2e ทั้งชุดทั้งแบบไม่ตั้งและตั้ง `VIEWER_PASSWORD` กับ server ในเครื่อง |
 
 ## ต้องมี
@@ -40,6 +40,7 @@ log อยู่ที่ `$TMP/cartag-stale/` (server.log, alt-build.log, e2e-*
 
 ## ข้อควรรู้
 - `scenarios.mjs` เขียนทับ `.next` ของ repo (build ใหม่) — จบแล้ว `.next` เป็น build ของโค้ดปัจจุบัน
+- `actions.mjs` สร้าง build อื่นจาก **HEAD** — commit ก่อนรัน ไม่งั้นโค้ดที่ยังไม่ commit จะไม่อยู่ใน build นั้น
 - ID ของ server action ไม่เปลี่ยนถ้าโค้ดและ path ที่ build เหมือนเดิม — หน้าเก่าที่กดบันทึกหลัง deploy ปกติจึงบันทึกได้ตามปกติ
   `actions.mjs` ใช้ build จาก path อื่น (worktree) เพื่อให้ ID ต่างกันจริง เหมือน deploy ที่เปลี่ยนชื่อ/ย้าย action
 - ตั้งค่าอื่นได้ด้วย `STALE_PORT`, `STALE_DB`, `STALE_PG_CONTAINER`, `STALE_LOGDIR`

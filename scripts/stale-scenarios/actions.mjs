@@ -1,7 +1,7 @@
 // server action หาไม่เจอจริง: หน้าโหลดจาก build หลัก แล้วสลับ server เป็น build อื่นที่ ID ของ action ต่างกัน (และสลับกลับ)
 //   node scripts/stale-scenarios/actions.mjs     (ต้อง `npm run build` ก่อน — ใช้ .next ของ repo เป็น build หลัก)
 // build อื่น = worktree ชั่วคราว (harness.sh altbuild) ที่เปลี่ยนชื่อ startTrip — สร้างให้เองและลบทิ้งตอนจบ
-// ข้อ 2 (กดบันทึกจากหน้าเก่า), lookup พนักงานบนหน้าเก่า, ข้อ 4 ฝั่ง error boundary; /f พิมพ์เป็น INFO (ยังไม่มีตัวกัน)
+// ข้อ 2 (กดบันทึกจากหน้าเก่า), lookup พนักงานบนหน้าเก่า, ข้อ 4 ฝั่ง error boundary, และหน้าเติมน้ำมัน /f
 import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
 import path from "node:path";
@@ -65,11 +65,11 @@ const C = track(await ctx.newPage()); C.__code = code;
 await C.goto(`${BASE}/v/${code}`); await fillStart(C); await sleep(1500);
 const D = track(await ctx.newPage()); D.__code = code;
 await D.goto(`${BASE}/v/${code}`); await fillStart(D, { employee: false });
-// F: fuel page /f (no VersionGuard / error.tsx there)
+// F: หน้าเติมน้ำมัน /f กรอกครบ + รูป 4 รูป บน build หลัก
 const F = track(await ctx.newPage());
 await F.goto(`${BASE}/f/${code}`);
-const fuelLoaded = (await F.locator('input[name="amount"]').count()) > 0;
-if (fuelLoaded) {
+check("/f page loads on the main build", (await F.locator('input[name="amount"]').count()) > 0);
+{
   await F.locator('input[name="employeeCode"]').fill(EMP).catch(() => {});
   await F.locator('input[name="amount"]').fill("500");
   await F.locator('input[name="liters"]').fill("15");
@@ -100,14 +100,21 @@ check("S2 flag cleared after the reloaded page loaded", (await C.evaluate(() => 
 await sleep(2000);
 check("S2 no reload loop", C.__loads === 2, `loads=${C.__loads}`);
 
-// F: fuel page stale submit (informational — /f has no error.tsx)
-if (fuelLoaded) {
+// F: กดบันทึกเติมน้ำมันบนหน้าเก่า (saveFuel หาไม่เจอ) → รีโหลดเอง 1 ครั้ง หรือหน้า error ภาษาไทย; ห้าม Application error; ห้ามบันทึก
+{
   await mark(F);
-  w = F.waitForEvent("load", { timeout: 8000 }).catch(() => null);
-  await submit(F); await w; await sleep(2500);
-  const body = (await F.locator("body").innerText()).slice(0, 200).replace(/\s+/g, " ");
-  log(`INFO /f stale submit: reloaded=${!(await same(F))} appError=${await appError(F)} saved=${count("FuelLog") !== fuel0} body="${body}"`);
-  log("INFO /f page errors:", JSON.stringify(F.__errors.slice(0, 4)));
+  w = F.waitForEvent("load", { timeout: 15000 }).catch(() => null);
+  await submit(F); await w; await sleep(3000);
+  const reloaded = !(await same(F));
+  const thaiError = (await errorBox(F).count()) > 0;
+  check("/f stale submit → reloads by itself once, or Thai error page", (reloaded && F.__loads === 2) || thaiError, `reloaded=${reloaded} loads=${F.__loads} thaiError=${thaiError} errors=${JSON.stringify(F.__errors.slice(0, 2))}`);
+  check("/f no Application error", !(await appError(F)));
+  check("/f nothing saved", count("FuelLog") === fuel0, `fuel ${fuel0} -> ${count("FuelLog")}`);
+  if (reloaded) {
+    check("/f reloaded page works and flag cleared", (await F.locator('input[name="amount"]').count()) > 0 && (await F.evaluate(() => sessionStorage.getItem("cartag:stale-reload"))) === null);
+    await sleep(2000);
+    check("/f no reload loop", F.__loads === 2, `loads=${F.__loads}`);
+  }
 }
 
 // S4 for the error boundary: C (now on WT, flag cleared) — switch again WT -> MAIN and submit again
