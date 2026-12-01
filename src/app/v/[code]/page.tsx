@@ -3,7 +3,7 @@ import { formatDate, formatTime } from "@/lib/format";
 import { getOpenTrip, getVehicleByCode } from "@/lib/trips";
 import { categoryLabel } from "@/lib/vehicles";
 import { EndTripForm, StartTripForm } from "./TripForms";
-import VersionGuard from "./VersionGuard";
+import VersionGuard from "@/components/VersionGuard";
 
 export const dynamic = "force-dynamic";
 
