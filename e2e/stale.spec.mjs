@@ -93,6 +93,64 @@ test("same version (e.g. back from the camera) → nothing happens", async ({ pa
   await expect(banner(page)).toHaveCount(0);
 });
 
+test("client JS embeds the same version that /version serves (restart without rebuild must not change it)", async ({ page, request }) => {
+  const current = (await (await request.get("/version")).text()).trim();
+  await page.goto("/v/v1");
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  const srcs = await page.evaluate(() => [...document.scripts].map((s) => s.src).filter(Boolean));
+  let found = false;
+  for (const src of srcs) if ((await (await request.get(src)).text()).includes(`"${current}"`)) found = true;
+  expect(found, `version ${current} not found in any of ${srcs.length} page scripts`).toBe(true);
+});
+
+test("back from the camera (same version, photo picked) → no reload, photo kept", async ({ page, request }) => {
+  const current = (await (await request.get("/version")).text()).trim();
+  await page.goto("/v/v1");
+  const file = page.locator('input[type="file"]').first();
+  await file.setInputFiles({ name: "cam.png", mimeType: "image/png", buffer: PNG });
+  await markPage(page);
+  await mockVersion(page, current);
+  await comeBack(page);
+  await page.waitForTimeout(1000);
+  expect(await stillSamePage(page)).toBe(true);
+  await expect(banner(page)).toHaveCount(0);
+  expect(await file.evaluate((i) => i.files.length)).toBe(1);
+});
+
+test("two deploys in the same tab → reloads once per deploy, never loops", async ({ page }) => {
+  let loads = 0;
+  page.on("load", () => loads++);
+  // หน้าที่โหลดใหม่ก็ยังเป็น build เดิม (เลขในหน้าไม่เปลี่ยน) ถ้า mock ค้างไว้จะวนรีโหลด — จึงเปลี่ยน mock ทีละรอบเหมือน deploy จริง
+  await page.goto("/v/v1");
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  const embedded = (await (await page.request.get("/version")).text()).trim();
+
+  // deploy #1
+  await mockVersion(page, "deploy-1");
+  let reloaded = page.waitForEvent("load");
+  await comeBack(page);
+  await reloaded;
+  await page.unroute("**/version");
+  await mockVersion(page, embedded); // หน้าใหม่ = เวอร์ชันล่าสุด
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  await comeBack(page);
+  await page.waitForTimeout(800);
+  expect(loads).toBe(2);
+
+  // deploy #2 ในแท็บเดิม
+  await page.unroute("**/version");
+  await mockVersion(page, "deploy-2");
+  reloaded = page.waitForEvent("load");
+  await comeBack(page);
+  await reloaded;
+  await page.unroute("**/version");
+  await mockVersion(page, embedded);
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  await comeBack(page);
+  await page.waitForTimeout(1000);
+  expect(loads).toBe(3);
+});
+
 test("offline (version fetch fails) → nothing happens", async ({ page }) => {
   await page.goto("/v/v1");
   await markPage(page);
@@ -145,4 +203,32 @@ test("already reloaded once (flag set) → shows the error with a reload button,
   await page.waitForTimeout(800);
   expect(await stillSamePage(page)).toBe(true);
   await expect(page.getByRole("button", { name: "โหลดใหม่" })).toBeVisible();
+});
+
+test("stale server action twice in the same tab → reloads by itself each time (flag does not stick)", async ({ page }) => {
+  let loads = 0;
+  page.on("load", () => loads++);
+  await page.goto("/v/v1");
+  for (const round of [1, 2]) {
+    await expect(page.locator(TYPED).first()).toBeVisible();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("cartag:stale-reload"))).toBeNull();
+    const reloaded = page.waitForEvent("load");
+    await submitWithUnknownAction(page);
+    await reloaded;
+    await page.unroute("**/v/**");
+    expect(loads, `round ${round}`).toBe(round + 1);
+  }
+  await expect(page.locator(TYPED).first()).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(loads).toBe(3); // ไม่วนรีโหลด
+  await expect(errorBox(page)).toHaveCount(0);
+});
+
+test("/version sets no cookies and serves the same body to a logged-out client", async ({ playwright, baseURL }) => {
+  const anon = await playwright.request.newContext({ baseURL });
+  const r = await anon.get("/version", { maxRedirects: 0 });
+  expect(r.status()).toBe(200);
+  expect(r.headers()["set-cookie"]).toBeUndefined();
+  expect((await r.text()).trim()).toMatch(/^[\w.-]{1,40}$/);
+  await anon.dispose();
 });
